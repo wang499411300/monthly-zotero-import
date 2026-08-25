@@ -93,9 +93,10 @@ def get_or_create_collection(z, name, parent_key=None):
     if parent_key:
         payload[0]["parentCollection"] = parent_key
     resp = z.create_collections(payload)
-    if "successful" in resp:
-        return resp["successful"]["0"]["key"]
-    return resp["success"]["0"]
+    key = extract_key_from_write(resp)
+    if not key:
+        raise RuntimeError(f"创建分类失败: {name} -> {resp}")
+    return key
 
 
 def build_zotero_item(art, journal_name):
@@ -129,6 +130,23 @@ def build_zotero_item(art, journal_name):
         "extra": f"PMID: {pmid}".strip(),
     }
 
+def extract_key_from_write(resp):
+    """从 create_items / create_collections 返回中提取第一个 key, 兼容不同 pyzotero 版本。"""
+    if isinstance(resp, list):
+        resp = resp[0] if resp else {}
+    if not isinstance(resp, dict):
+        return None
+    # 新版: {"success": {"0": "KEY"}}
+    success = resp.get("success")
+    if isinstance(success, dict) and success:
+        first = next(iter(success.values()))
+        return first if isinstance(first, str) else first.get("key")
+    # 旧版: {"successful": {"0": {"key": "KEY"}}}
+    successful = resp.get("successful")
+    if isinstance(successful, dict) and successful:
+        first = next(iter(successful.values()))
+        return first if isinstance(first, str) else first.get("key")
+    return None
 
 def import_articles(z, collection_key, articles, journal_name):
     """批量导入元数据, 返回新增数(不去重)。"""
@@ -139,12 +157,11 @@ def import_articles(z, collection_key, articles, journal_name):
             continue
         item = build_zotero_item(art, journal_name)
         try:
-            resp = z.create_items([item])   # 必须传列表
-            # 兼容新旧返回结构
-            if "successful" in resp:
-                key = resp["successful"]["0"]["key"]
-            else:
-                key = resp["success"]["0"]
+            resp = z.create_items([item])          # 必须传列表
+            key = extract_key_from_write(resp)     # 兼容 list/dict
+            if not key:
+                print(f"  导入失败 PMID={pmid}: 无法获取 key, resp={resp}")
+                continue
             z.addto_collection(collection_key, [key])
             created += 1
             time.sleep(0.3)
