@@ -4,7 +4,7 @@
 流程:
   PubMed 期刊检索(每刊 top 50 有摘要)
   + PubMed MIMIC 标题检索(top 20)
-  -> 写入 Zotero 分类: 文献日常阅读/YYYYMM/<期刊 或 MIMIC>
+  -> 写入 Zotero 分类: <ROOT_COLLECTION>/YYYYMM/<期刊 或 MIMIC>
 
 使用 Zotero Web API(pyzotero)。本机可手动运行, 也可 GitHub Actions 定时运行。
 不自动去重, 重复由用户后期手动处理。只导入元数据, PDF 自行添加。
@@ -45,6 +45,8 @@ MIMIC_LIMIT = 20
 MIMIC_QUERY = '"MIMIC"[Title]'          # 标题含 MIMIC(含 MIMIC-IV)
 MIMIC_COLLECTION_NAME = "MIMIC"
 ROOT_COLLECTION = "文献日常阅读"
+# 固定根分类 key(来自 query_collections.py), 首选用它, 避免重复建分类
+ROOT_COLLECTION_KEY = os.environ.get("ROOT_COLLECTION_KEY", "")
 
 ZOTERO_API_KEY = os.environ.get("ZOTERO_API_KEY")
 ZOTERO_LIBRARY_ID = os.environ.get("ZOTERO_LIBRARY_ID")
@@ -84,17 +86,16 @@ def get_or_create_collection(z, name, parent_key=None):
     """按名字(+父分类)查找分类, 不存在则创建。"""
     for c in z.everything(z.collections()):
         data = c["data"]
-        if data["name"] == name and data.get("parentCollection") == parent_key:
+        existing_parent = data.get("parentCollection") or None
+        if data["name"] == name and existing_parent == parent_key:
             return data["key"]
     payload = [{"name": name}]
     if parent_key:
         payload[0]["parentCollection"] = parent_key
     resp = z.create_collections(payload)
-    # 兼容新版可能返回 dict 或 list 两种结构
-    try:
+    if "successful" in resp:
         return resp["successful"]["0"]["key"]
-    except (KeyError, TypeError):
-        return resp[0]["key"]
+    return resp["success"]["0"]
 
 
 def build_zotero_item(art, journal_name):
@@ -138,8 +139,12 @@ def import_articles(z, collection_key, articles, journal_name):
             continue
         item = build_zotero_item(art, journal_name)
         try:
-            resp = z.create_items(item)
-            key = resp["successful"]["0"]["key"]
+            resp = z.create_items([item])   # 必须传列表
+            # 兼容新旧返回结构
+            if "successful" in resp:
+                key = resp["successful"]["0"]["key"]
+            else:
+                key = resp["success"]["0"]
             z.add_to_collection(collection_key, [key])
             created += 1
             time.sleep(0.3)
@@ -156,9 +161,13 @@ def main():
     month_key, query_month = month_yyyymm()
     z = zotero.Zotero(ZOTERO_LIBRARY_ID, ZOTERO_LIBRARY_TYPE, ZOTERO_API_KEY)
 
-    root_key = get_or_create_collection(z, ROOT_COLLECTION, parent_key=None)
+    # 优先用固定根分类 key, 否则按名字找/建
+    if ROOT_COLLECTION_KEY:
+        root_key = ROOT_COLLECTION_KEY
+    else:
+        root_key = get_or_create_collection(z, ROOT_COLLECTION, parent_key=None)
     month_coll = get_or_create_collection(z, month_key, parent_key=root_key)
-    print(f"分类根: {ROOT_COLLECTION} / {month_key}")
+    print(f"分类根: {ROOT_COLLECTION} ({root_key}) / {month_key}")
 
     total = 0
 
