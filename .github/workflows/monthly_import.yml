@@ -1,0 +1,23 @@
+name: Monthly Literature Import
+
+on:
+  schedule:
+    - cron: "0 2 1 * *"   # 每月1号 02:00 UTC(北京时间约 10:00)
+  workflow_dispatch:        # 也可在 GitHub 网页手动触发
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install biopython pyzotero
+      - name: Run import
+        run: python run_import.py
+        env:
+          ENTREZ_EMAIL: ${{ secrets.ENTREZ_EMAIL }}
+          ZOTERO_API_KEY: ${{ secrets.ZOTERO_API_KEY }}
+          ZOTERO_LIBRARY_ID: ${{ secrets.ZOTERO_LIBRARY_ID }}
+          ZOTERO_LIBRARY_TYPE: user
