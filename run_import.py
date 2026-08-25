@@ -145,7 +145,7 @@ def import_articles(z, collection_key, articles, journal_name):
                 key = resp["successful"]["0"]["key"]
             else:
                 key = resp["success"]["0"]
-            z.add_to_collection(collection_key, [key])
+            z.addto_collection(collection_key, [key])
             created += 1
             time.sleep(0.3)
         except Exception as e:
