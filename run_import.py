@@ -86,8 +86,15 @@ def get_or_create_collection(z, name, parent_key=None):
         data = c["data"]
         if data["name"] == name and data.get("parentCollection") == parent_key:
             return data["key"]
-    resp = z.create_collection(name, parent=parent_key)
-    return resp["successful"]["0"]["key"]
+    payload = [{"name": name}]
+    if parent_key:
+        payload[0]["parentCollection"] = parent_key
+    resp = z.create_collections(payload)
+    # 兼容新版可能返回 dict 或 list 两种结构
+    try:
+        return resp["successful"]["0"]["key"]
+    except (KeyError, TypeError):
+        return resp[0]["key"]
 
 
 def build_zotero_item(art, journal_name):
